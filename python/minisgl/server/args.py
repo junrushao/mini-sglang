@@ -17,6 +17,7 @@ class ServerArgs(SchedulerConfig):
     server_port: int = 1919
     num_tokenizer: int = 0
     silent_output: bool = False
+    use_dummy_backend: bool = False
 
     @property
     def share_tokenizer(self) -> bool:
@@ -198,6 +199,13 @@ def parse_args(args: List[str], run_shell: bool = False) -> Tuple[ServerArgs, bo
         "--shell-mode",
         action="store_true",
         help="Run the server in shell mode.",
+    )
+
+    parser.add_argument(
+        "--dummy-backend",
+        action="store_true",
+        dest="use_dummy_backend",
+        help="Use a dummy backend that echoes input tokens back. Useful for debugging tokenizer and frontend.",
     )
 
     # Parse arguments

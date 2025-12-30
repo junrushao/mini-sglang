@@ -37,6 +37,20 @@ def _run_scheduler(args: ServerArgs, ack_queue: mp.Queue[str]) -> None:
             scheduler.shutdown()
 
 
+def _run_dummy_backend(args: ServerArgs, ack_queue: mp.Queue[str]) -> None:
+    from minisgl.scheduler.dummy import run_dummy_backend
+
+    if args.silent_output:
+        logging.disable(logging.INFO)
+
+    try:
+        run_dummy_backend(args, ack_queue)
+    except KeyboardInterrupt:
+        logger = init_logger(__name__)
+        print()  # for a clean newline after ^C
+        logger.info("Dummy backend exiting gracefully...")
+
+
 def launch_server(run_shell: bool = False) -> None:
     from .api_server import run_api_server
     from .args import parse_args
@@ -56,17 +70,28 @@ def launch_server(run_shell: bool = False) -> None:
         # so that we can guarantee all subprocesses are ready
         ack_queue: mp.Queue[str] = mp.Queue()
 
-        for i in range(world_size):
-            new_args = replace(
-                server_args,
-                tp_info=DistributedInfo(i, world_size),
-            )
+        if server_args.use_dummy_backend:
+            # Use dummy backend instead of real scheduler
+            logger.info("Starting dummy backend (no model inference)")
             mp.Process(
-                target=_run_scheduler,
-                args=(new_args, ack_queue),
+                target=_run_dummy_backend,
+                args=(server_args, ack_queue),
                 daemon=False,
-                name=f"minisgl-TP{i}-scheduler",
+                name="minisgl-dummy-backend",
             ).start()
+        else:
+            # Start real scheduler(s) with tensor parallelism
+            for i in range(world_size):
+                new_args = replace(
+                    server_args,
+                    tp_info=DistributedInfo(i, world_size),
+                )
+                mp.Process(
+                    target=_run_scheduler,
+                    args=(new_args, ack_queue),
+                    daemon=False,
+                    name=f"minisgl-TP{i}-scheduler",
+                ).start()
 
         num_tokenizers = server_args.num_tokenizer
         # DeTokenizer, only 1
